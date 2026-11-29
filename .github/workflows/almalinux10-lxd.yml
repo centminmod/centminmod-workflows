@@ -67,9 +67,15 @@ jobs:
 
       # ---------------- Centmin Mod install ------------
       - name: Install Centmin Mod beta (el10 script)
+        id: cmm_install
         run: |
-          sudo lxc exec almalinux10 -- bash -c "curl -4sL https://centminmod.com/betainstaller-el10.sh | bash" | tee cmm-install.log
+          sudo lxc exec almalinux10 -- bash -c "curl -4fsSL -o /root/cmm-installer.sh https://centminmod.com/betainstaller-el10.sh && bash /root/cmm-installer.sh" | tee cmm-install.log
+          rc=${PIPESTATUS[0]}
+          [ "$rc" -eq 0 ] || echo "::error::Centmin Mod installer exited $rc"
           tail -30 cmm-install.log >> $GITHUB_STEP_SUMMARY
+          sudo lxc exec almalinux10 -- bash -c 'test -x /usr/local/sbin/nginx && test -x /usr/local/bin/php' || { echo "::error::nginx or php missing after the Centmin Mod install"; rc=1; }
+          exit "$rc"
+        continue-on-error: true
 
       - name: Show Centmin install log tail
         run: tail -30 cmm-install.log
@@ -322,6 +328,12 @@ jobs:
         with:
           name: centmin_logs
           path: centminlogs
+
+      - name: Gate on Centmin Mod install
+        if: ${{ !cancelled() && steps.cmm_install.outcome == 'failure' }}
+        run: |
+          echo '::error::Centmin Mod install failed; see the install step annotations, the job summary and the logs artifact'
+          exit 1
 
   # ------------------- Notifications ------------------
   discord_success:

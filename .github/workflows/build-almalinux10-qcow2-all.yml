@@ -205,6 +205,6 @@ jobs:
             fi
             sleep 3
           done
-          ssh -p 2222 almalinux@localhost 'curl -4sL https://centminmod.com/betainstaller-el10.sh | bash'
+          ssh -p 2222 almalinux@localhost 'curl -4fsSL -o /tmp/cmm-installer.sh https://centminmod.com/betainstaller-el10.sh && bash /tmp/cmm-installer.sh'
           ssh -p 2222 almalinux@localhost 'sudo poweroff'
           wait $VM_PID

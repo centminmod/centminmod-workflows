@@ -57,12 +57,17 @@ jobs:
         run: printf '%s\n' "$INPUT_RELEASE"
   
       - name: Run container Centmmin Mod LEMP AlmaLinux 8 Install
+        id: cmm_install
         run: |
           docker run -d --name=cmm_almalinux8 --runtime=sysbox-runc --cap-add=SYS_ADMIN --security-opt seccomp=unconfined --security-opt label=disable --security-opt apparmor=unconfined -v /tmp/$(mktemp -d):/run -v /sys/fs/cgroup:/sys/fs/cgroup:ro cmm_almalinux8:latest
           sleep 4
-          docker exec cmm_almalinux8 bash -c "curl -4sL https://centminmod.com/installer.sh | bash" | tee cmm-install.log
+          docker exec cmm_almalinux8 bash -c "curl -4fsSL -o /root/cmm-installer.sh https://centminmod.com/installer.sh && bash /root/cmm-installer.sh" | tee cmm-install.log
+          rc=${PIPESTATUS[0]}
+          [ "$rc" -eq 0 ] || echo "::error::Centmin Mod installer exited $rc"
           output=$(tail -20 cmm-install.log)
           echo "$output" >> $GITHUB_STEP_SUMMARY
+          docker exec cmm_almalinux8 bash -c 'test -x /usr/local/sbin/nginx && test -x /usr/local/bin/php' || { echo "::error::nginx or php missing after the Centmin Mod install"; rc=1; }
+          exit "$rc"
         continue-on-error: true
   
       - name: Disk Usage Analysis
@@ -394,6 +399,12 @@ jobs:
           name: almalinux_logs
           path: centminlogs/*
 
+      - name: Gate on Centmin Mod install
+        if: ${{ !cancelled() && steps.cmm_install.outcome == 'failure' }}
+        run: |
+          echo '::error::Centmin Mod install failed; see the install step annotations, the job summary and the logs artifact'
+          exit 1
+
   rockylinux:
 
     runs-on: ubuntu-24.04
@@ -441,12 +452,17 @@ jobs:
         run: printf '%s\n' "$INPUT_RELEASE"
   
       - name: Run container Centmmin Mod LEMP Rocky Linux 8 Install
+        id: cmm_install
         run: |
           docker run -d --name=cmm_rockylinux8 --runtime=sysbox-runc --cap-add=SYS_ADMIN --security-opt seccomp=unconfined --security-opt label=disable --security-opt apparmor=unconfined -v /tmp/$(mktemp -d):/run -v /sys/fs/cgroup:/sys/fs/cgroup:ro cmm_rockylinux8:latest
           sleep 4
-          docker exec cmm_rockylinux8 bash -c "curl -4sL https://centminmod.com/installer.sh | bash" | tee cmm-install.log
+          docker exec cmm_rockylinux8 bash -c "curl -4fsSL -o /root/cmm-installer.sh https://centminmod.com/installer.sh && bash /root/cmm-installer.sh" | tee cmm-install.log
+          rc=${PIPESTATUS[0]}
+          [ "$rc" -eq 0 ] || echo "::error::Centmin Mod installer exited $rc"
           output=$(tail -20 cmm-install.log)
           echo "$output" >> $GITHUB_STEP_SUMMARY
+          docker exec cmm_rockylinux8 bash -c 'test -x /usr/local/sbin/nginx && test -x /usr/local/bin/php' || { echo "::error::nginx or php missing after the Centmin Mod install"; rc=1; }
+          exit "$rc"
         continue-on-error: true
   
       - name: Disk Usage Analysis
@@ -778,6 +794,12 @@ jobs:
           name: rockylinux_logs
           path: centminlogs/*
 
+      - name: Gate on Centmin Mod install
+        if: ${{ !cancelled() && steps.cmm_install.outcome == 'failure' }}
+        run: |
+          echo '::error::Centmin Mod install failed; see the install step annotations, the job summary and the logs artifact'
+          exit 1
+
   oraclelinux:
 
     runs-on: ubuntu-24.04
@@ -825,12 +847,17 @@ jobs:
         run: printf '%s\n' "$INPUT_RELEASE"
   
       - name: Run container Centmmin Mod LEMP Oracle Linux 8 Install
+        id: cmm_install
         run: |
           docker run -d --name=cmm_oraclelinux8 --runtime=sysbox-runc --cap-add=SYS_ADMIN --security-opt seccomp=unconfined --security-opt label=disable --security-opt apparmor=unconfined -v /tmp/$(mktemp -d):/run -v /sys/fs/cgroup:/sys/fs/cgroup:ro cmm_oraclelinux8:latest
           sleep 4
-          docker exec cmm_oraclelinux8 bash -c "curl -4sL https://centminmod.com/installer.sh | bash" | tee cmm-install.log
+          docker exec cmm_oraclelinux8 bash -c "curl -4fsSL -o /root/cmm-installer.sh https://centminmod.com/installer.sh && bash /root/cmm-installer.sh" | tee cmm-install.log
+          rc=${PIPESTATUS[0]}
+          [ "$rc" -eq 0 ] || echo "::error::Centmin Mod installer exited $rc"
           output=$(tail -20 cmm-install.log)
           echo "$output" >> $GITHUB_STEP_SUMMARY
+          docker exec cmm_oraclelinux8 bash -c 'test -x /usr/local/sbin/nginx && test -x /usr/local/bin/php' || { echo "::error::nginx or php missing after the Centmin Mod install"; rc=1; }
+          exit "$rc"
         continue-on-error: true
   
       - name: Disk Usage Analysis
@@ -1161,6 +1188,12 @@ jobs:
         with:
           name: oraclelinux_logs
           path: centminlogs/*
+
+      - name: Gate on Centmin Mod install
+        if: ${{ !cancelled() && steps.cmm_install.outcome == 'failure' }}
+        run: |
+          echo '::error::Centmin Mod install failed; see the install step annotations, the job summary and the logs artifact'
+          exit 1
 
   compare:
     needs: [almalinux, rockylinux, oraclelinux]
