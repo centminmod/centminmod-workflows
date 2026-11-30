@@ -389,6 +389,7 @@ jobs:
             docker exec cmm_el89 tail -n 500 /usr/local/nginx/logs/error.log > results/nginx-error.log || true
             docker exec cmm_el89 cat /etc/centminmod/custom_config.inc > results/custom_config-final.inc || true
             { docker exec cmm_el89 df -hT; docker exec cmm_el89 du -sh /svr-setup; } > results/disk.txt 2>&1 || true
+            docker exec cmm_el89 bash -c 'systemctl status mariadb --no-pager -l; echo ---; journalctl -u mariadb --no-pager; echo ---; tail -n 300 /var/log/mysqld.log; for f in /var/lib/mysql/*.err; do [ -f "$f" ] && { echo "--- $f"; tail -n 300 "$f"; }; done' > results/mariadb.log 2>&1 || true
           fi
 
       - name: Upload logs
