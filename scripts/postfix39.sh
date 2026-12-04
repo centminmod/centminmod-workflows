@@ -1,6 +1,7 @@
 #!/bin/bash
 OS=$(awk -F ':' '/PLATFORM_ID/ {print $2}' /etc/os-release | sed -e 's|"||g')
-yum -y install https://mirror.ghettoforge.org/distributions/gf/gf-release-latest.gf.${OS}.noarch.rpm
+# ghettoforge.org lapsed and now serves a parked page; the project moved to ghettoforge.net
+yum -y install https://mirror.ghettoforge.net/distributions/gf/gf-release-latest.gf.${OS}.noarch.rpm
 yum-config-manager --disable gf gf-plus
 \cp -af /etc/postfix /etc/postfix-backup-$(date +%Y%m%d%H%M%S)
 
@@ -16,6 +17,14 @@ yum shell -y /tmp/yum-postfix-update.txt --enablerepo=gf-plus
 
 # Clean up
 rm -f /tmp/yum-postfix-update.txt
+
+# Stop before changing the postfix config, yum.conf or versionlocks when
+# postfix3 did not install: the stock postfix 3.5 will not start with
+# compatibility_level=3.9
+if ! rpm -q postfix3 >/dev/null 2>&1; then
+    echo "error: postfix3 was not installed from the gf-plus repo, stock postfix left unchanged"
+    exit 1
+fi
 
 # Adjustments
 postconf compatibility_level=3.9
