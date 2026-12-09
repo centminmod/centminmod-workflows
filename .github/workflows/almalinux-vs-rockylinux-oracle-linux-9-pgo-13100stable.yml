@@ -28,8 +28,9 @@ jobs:
 
       - name: Install Sysbox
         run: |
-          curl -LO https://downloads.nestybox.com/sysbox/releases/v0.7.1/sysbox-ce_0.7.1-0.linux_amd64.deb
-          sudo dpkg -i sysbox-ce_0.7.1-0.linux_amd64.deb || sudo apt-get install -f
+          curl -fLO https://github.com/nestybox/sysbox/releases/download/v0.7.2/sysbox-ce_0.7.2.linux_amd64.deb
+          echo "50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  sysbox-ce_0.7.2.linux_amd64.deb" | sha256sum -c -
+          sudo dpkg -i sysbox-ce_0.7.2.linux_amd64.deb || sudo apt-get install -f
           # dpkg postinst can fail to start the sysbox services (deb-systemd-invoke
           # "Could not execute systemctl"); start them here and fail this step
           # instead of letting the later container steps fail with continue-on-error
@@ -1141,8 +1142,9 @@ jobs:
 
       - name: Install Sysbox
         run: |
-          curl -LO https://downloads.nestybox.com/sysbox/releases/v0.7.1/sysbox-ce_0.7.1-0.linux_amd64.deb
-          sudo dpkg -i sysbox-ce_0.7.1-0.linux_amd64.deb || sudo apt-get install -f
+          curl -fLO https://github.com/nestybox/sysbox/releases/download/v0.7.2/sysbox-ce_0.7.2.linux_amd64.deb
+          echo "50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  sysbox-ce_0.7.2.linux_amd64.deb" | sha256sum -c -
+          sudo dpkg -i sysbox-ce_0.7.2.linux_amd64.deb || sudo apt-get install -f
           # dpkg postinst can fail to start the sysbox services (deb-systemd-invoke
           # "Could not execute systemctl"); start them here and fail this step
           # instead of letting the later container steps fail with continue-on-error
@@ -2253,8 +2255,9 @@ jobs:
 
       - name: Install Sysbox
         run: |
-          curl -LO https://downloads.nestybox.com/sysbox/releases/v0.7.1/sysbox-ce_0.7.1-0.linux_amd64.deb
-          sudo dpkg -i sysbox-ce_0.7.1-0.linux_amd64.deb || sudo apt-get install -f
+          curl -fLO https://github.com/nestybox/sysbox/releases/download/v0.7.2/sysbox-ce_0.7.2.linux_amd64.deb
+          echo "50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  sysbox-ce_0.7.2.linux_amd64.deb" | sha256sum -c -
+          sudo dpkg -i sysbox-ce_0.7.2.linux_amd64.deb || sudo apt-get install -f
           # dpkg postinst can fail to start the sysbox services (deb-systemd-invoke
           # "Could not execute systemctl"); start them here and fail this step
           # instead of letting the later container steps fail with continue-on-error
