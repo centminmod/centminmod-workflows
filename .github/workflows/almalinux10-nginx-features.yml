@@ -226,7 +226,19 @@ jobs:
           INSTALL_CONFIG: ${{ toJSON(matrix.install) }}
         run: |
           set -euo pipefail
-          docker exec cmm_el89 dnf -y install git
+          # a dnf run started by the booting container can take the metadata lock
+          # ([Errno 2] ... metadata_lock.pid, lua-extras 2026-12-09), so retry
+          for attempt in 1 2 3 4 5; do
+            if docker exec cmm_el89 dnf -y install git; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::dnf -y install git failed 5 times"
+              exit 1
+            fi
+            echo "dnf -y install git failed (attempt $attempt of 5), retrying in 15 s"
+            sleep 15
+          done
           docker exec -i cmm_el89 tee /opt/centminmod-source.bundle < "$RUNNER_TEMP/centminmod-source.bundle" > /dev/null
           docker exec -i cmm_el89 tee /opt/installer-el10.sh < centminmod-source/installer-el10.sh > /dev/null
           {
