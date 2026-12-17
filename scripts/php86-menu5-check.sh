@@ -3,13 +3,13 @@
 # Run it as a file, not through `bash -s` on stdin (a command that reads stdin
 # would swallow the rest of the script and the run would end with exit 0):
 #   docker cp scripts/php86-menu5-check.sh cmm_el89:/root/php86-menu5-check.sh
-#   docker exec cmm_el89 bash /root/php86-menu5-check.sh 8.6.0 /root/centminlogs/php86-menu5-upgrade.log
+#   docker exec cmm_el89 bash /root/php86-menu5-check.sh 8.6.1 /root/centminlogs/php86-menu5-upgrade.log
 # PHP 8.6 differences it expects: memcache and mcrypt are skipped
 # (PHPMEMCACHE_MAXVERNUM / PHPMCRYPT_MAXVERNUM = 80600), phpredis builds from
 # its develop branch, and there is no swoole for PHP 8.6.
 # Prints a markdown table and exits 1 if any check fails.
 
-want_ver=${1:-8.6.0}
+want_ver=${1:-8.6.1}
 log=${2:-/root/centminlogs/php86-menu5-upgrade.log}
 scandir=/etc/centminmod/php.d
 IFS=. read -r v_major v_minor v_patch <<< "$want_ver"

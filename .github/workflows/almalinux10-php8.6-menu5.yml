@@ -1,13 +1,13 @@
 name: AlmaLinux 10 + 141.00beta01 PHP 8.6 Menu 5 Upgrade
 
 # Manual run. Installs 141.00beta01 through centminmod.com/betainstaller-el10.sh,
-# then upgrades PHP to 8.6.0 through centmin.sh menu 5 (expect script
+# then upgrades PHP to 8.6.1 through centmin.sh menu 5 (expect script
 # scripts/centmin-option-5-php8.6.sh) and checks the result with
 # scripts/php86-menu5-check.sh: PHP, php-config and php-fpm versions, services,
 # a PHP page through nginx, phpredis built from its develop branch, memcache and
 # mcrypt skipped (PHPMEMCACHE_MAXVERNUM / PHPMCRYPT_MAXVERNUM = 80600), no
 # swoole, and no fatal markers in the menu 5 output. The version is passed in
-# full (8.6.0): the short form 8.6 depends on getphpver, which can return an
+# full (8.6.1): the short form 8.6 depends on getphpver, which can return an
 # empty version after a GitHub API rate limit.
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      PHP_TEST_VERSION: '8.6.0'
+      PHP_TEST_VERSION: '8.6.1'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
