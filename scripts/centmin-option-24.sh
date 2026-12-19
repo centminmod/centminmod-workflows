@@ -14,7 +14,11 @@ spawn /usr/local/src/centminmod/centmin.sh
 select_option_24
 
 # Wait for the menu to return
+# the exit asks to update the Centmin Mod git code when the branch moved during
+# the run (or its repo url changed): answer n to keep testing the installed code
 expect {
+    "Do you want to update the Centmin Mod Git repo url" { send -- "n\r"; exp_continue }
+    "Do you want to update your local Centmin Mod Git code" { send -- "n\r"; exp_continue }
     "Enter option" { 
         # If the menu appears again, select option 24 again
         select_option_24
