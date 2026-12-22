@@ -1,0 +1,290 @@
+name: CentOS 6 and 7 + 141.00beta01 PHP
+
+# Installs Centmin Mod 141.00beta01 on CentOS 6.10 and CentOS 7.9, reboots, then builds EOL PHP
+# versions through centmin-cli.sh phpupgrade (the centmin.sh menu 5 code) and checks that every
+# EOL security patch applied.
+#
+# Runs on a push to centminmod/centminmod 141.00beta01 that changes PHP files, through the
+# repository_dispatch event run-centos-67-php-workflow that cmm-centos67-php.yml in that repo
+# sends with the pushed ref and commit (its paths list decides which files count), or manually.
+# Both CentOS jobs test that one commit.
+#
+# CentOS 6 and 7 can't boot in containers on these cgroup v2 runners, so each job runs a
+# QEMU/KVM guest and works in it over SSH (scripts/centos-vm.sh). Only the base image (stock
+# cloud image + scripts/centos<6|7>-vm-base.sh) is cached; the install always runs in full.
+# Installer output and logs pass through scripts/centos-vm-logs.sh, which masks the logins the
+# install generates.
+on:
+  repository_dispatch:
+    types: [run-centos-67-php-workflow]
+  workflow_dispatch:
+    inputs:
+      centos:
+        description: CentOS versions to test
+        type: choice
+        options: [both, '6', '7']
+        default: both
+      php_versions:
+        description: PHP versions to build in order, separated by spaces (7.2 to 8.5; CentOS 6 up to 7.4)
+        type: string
+        default: 7.2.34 7.4.33
+      centminmod_ref:
+        description: Branch, tag or full commit SHA in centminmod/centminmod
+        type: string
+        default: 141.00beta01
+      image:
+        description: Base VM image - cached, or rebuild (download and set up again, then cache it)
+        type: choice
+        options: [cached, rebuild]
+        default: cached
+
+permissions:
+  contents: read
+
+env:
+  # manual input, else what the push dispatch sent, else the default
+  SOURCE_REF: ${{ inputs.centminmod_ref || github.event.client_payload.ref || '141.00beta01' }}
+
+concurrency:
+  # push runs and manual runs don't cancel each other
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ inputs.centminmod_ref || github.event.client_payload.ref || '141.00beta01' }}-${{ inputs.centos || 'both' }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Resolve the commit and check inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      centos: ${{ steps.plan.outputs.centos }}
+      versions: ${{ steps.plan.outputs.versions }}
+    steps:
+      - name: Checkout Centmin Mod source commit
+        uses: actions/checkout@v7
+        with:
+          repository: centminmod/centminmod
+          ref: ${{ github.event.client_payload.sha || env.SOURCE_REF }}
+          persist-credentials: false
+
+      - name: Check inputs
+        id: plan
+        env:
+          CENTOS_INPUT: ${{ inputs.centos || 'both' }}
+          VERSIONS_INPUT: ${{ inputs.php_versions || '7.2.34 7.4.33' }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          # 141 refuses new CentOS 6/7 installs unless this variable is set
+          grep -q CMM_DEV_INSTALL_EL67 installer-el10.sh || {
+            echo "::error::installer-el10.sh at $sha has no CMM_DEV_INSTALL_EL67, so it can't install on CentOS 6 or 7"
+            exit 1
+          }
+          case $CENTOS_INPUT in
+            both) centos='["6","7"]' ;;
+            6 | 7) centos="[\"$CENTOS_INPUT\"]" ;;
+            *) echo "::error::centos must be both, 6 or 7"; exit 1 ;;
+          esac
+          read -ra versions <<< "$VERSIONS_INPUT"
+          [ "${#versions[@]}" -gt 0 ] || { echo "::error::php_versions is empty"; exit 1; }
+          for v in "${versions[@]}"; do
+            [[ $v =~ ^(7\.[2-4]|8\.[0-5])\.[0-9]+$ ]] || { echo "::error::php_versions: '$v' is not a 7.2 to 8.5 release number"; exit 1; }
+            # PHP 8 needs newer libraries than CentOS 6 has
+            [[ $v != 8.* || $CENTOS_INPUT = 7 ]] || { echo "::error::PHP $v does not build on CentOS 6: set centos to 7"; exit 1; }
+          done
+          {
+            echo "sha=$sha"
+            echo "centos=$centos"
+            echo "versions=${versions[*]}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Centmin Mod \`$SOURCE_REF\` at \`$sha\`, CentOS $CENTOS_INPUT, menu 5 PHP ${versions[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+  php:
+    name: CentOS ${{ matrix.centos }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      matrix:
+        centos: ${{ fromJSON(needs.plan.outputs.centos) }}
+    env:
+      CENTOS: ${{ matrix.centos }}
+      SOURCE_SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout Centmin Mod source commit
+        uses: actions/checkout@v7
+        with:
+          repository: centminmod/centminmod
+          ref: ${{ needs.plan.outputs.sha }}
+          path: centminmod-source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Freeze source for the installer
+        run: |
+          set -euo pipefail
+          git -C centminmod-source update-ref refs/heads/141.00beta01 "$SOURCE_SHA"
+          git -C centminmod-source bundle create "$RUNNER_TEMP/centminmod-source.bundle" refs/heads/141.00beta01
+          mkdir -p results
+          printf '%s\n' "centminmod=$SOURCE_SHA" "workflows=$(git rev-parse HEAD)" "centos=$CENTOS" > results/source.txt
+
+      - name: Set up QEMU
+        run: |
+          df -h /
+          bash scripts/centos-vm.sh init
+
+      - name: Restore the base image
+        id: restore
+        if: ${{ inputs.image != 'rebuild' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/base.qcow2
+          # never an exact match: each save gets its own key and the newest one is restored
+          key: centos${{ matrix.centos }}-vm-base-${{ hashFiles('scripts/centos-vm.sh', format('scripts/centos{0}-vm-base.sh', matrix.centos)) }}-none
+          restore-keys: centos${{ matrix.centos }}-vm-base-${{ hashFiles('scripts/centos-vm.sh', format('scripts/centos{0}-vm-base.sh', matrix.centos)) }}-
+
+      - name: Build the base image
+        id: base
+        if: ${{ steps.restore.outputs.cache-matched-key == '' }}
+        timeout-minutes: 40
+        run: bash scripts/centos-vm.sh base "$RUNNER_TEMP/base.qcow2"
+
+      - name: Save the base image
+        if: ${{ steps.base.outcome == 'success' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/base.qcow2
+          key: centos${{ matrix.centos }}-vm-base-${{ hashFiles('scripts/centos-vm.sh', format('scripts/centos{0}-vm-base.sh', matrix.centos)) }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Boot the VM
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          bash scripts/centos-vm.sh overlay "$RUNNER_TEMP/base.qcow2" "$RUNNER_TEMP/run.qcow2"
+          bash scripts/centos-vm.sh boot "$RUNNER_TEMP/run.qcow2"
+
+      - name: Install Centmin Mod
+        id: cmm_install
+        timeout-minutes: 120
+        continue-on-error: true
+        run: |
+          vm() { bash scripts/centos-vm.sh ssh "$@"; }
+          vm 'mkdir -p /etc/centminmod /opt && cat > /opt/centminmod-source.bundle' < "$RUNNER_TEMP/centminmod-source.bundle"
+          vm 'cat > /opt/installer-el10.sh' < centminmod-source/installer-el10.sh
+          vm 'cat > /root/centos-vm-php-test.sh' < scripts/centos-vm-php-test.sh
+          {
+            echo "CMGIT='/opt/centminmod-source.bundle'"
+            echo "AUTO_GITUPDATE='n'"
+            # the install default, PHP 8.1, needs a newer libxml2 than CentOS 6 has
+            if [ "$CENTOS" = 6 ]; then echo "PHP_VERSION='7.2.34'"; fi
+          } | vm 'tee /etc/centminmod/custom_config.inc'
+          vm 'CMM_DEV_INSTALL_EL67=y bash /opt/installer-el10.sh' < /dev/null 2>&1 | bash scripts/centos-vm-logs.sh filter | tee results/cmm-install.log
+          rc=${PIPESTATUS[0]}
+          [ "$rc" -eq 0 ] || echo "::error::CentOS $CENTOS: the Centmin Mod installer exited $rc"
+          vm 'test -x /usr/local/sbin/nginx && test -x /usr/local/bin/php' < /dev/null || { echo "::error::CentOS $CENTOS: nginx or php missing after the Centmin Mod install"; rc=1; }
+          # git on CentOS 6 and 7 has no git -C
+          got=$(vm 'git --git-dir=/usr/local/src/centminmod/.git rev-parse HEAD' < /dev/null) || true
+          origin=$(vm 'git --git-dir=/usr/local/src/centminmod/.git config --get remote.origin.url' < /dev/null) || true
+          echo "installed Centmin Mod commit ${got:-none}, origin ${origin:-none}"
+          if [ "$got" != "$SOURCE_SHA" ] || [ "$origin" != /opt/centminmod-source.bundle ]; then
+            echo "::error::CentOS $CENTOS: /usr/local/src/centminmod is not $SOURCE_SHA from the source bundle"
+            rc=1
+          fi
+          exit "$rc"
+
+      - name: Reboot and check services and install patches
+        id: reboot
+        if: ${{ steps.cmm_install.outcome == 'success' }}
+        timeout-minutes: 20
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          bash scripts/centos-vm.sh stop
+          bash scripts/centos-vm.sh boot "$RUNNER_TEMP/run.qcow2"
+          bash scripts/centos-vm.sh ssh 'bash /root/centos-vm-php-test.sh installed' < /dev/null 2>&1 | bash scripts/centos-vm-logs.sh filter | tee results/check-installed.log
+
+      - name: Menu 5 PHP builds
+        id: menu5
+        if: ${{ steps.cmm_install.outcome == 'success' }}
+        timeout-minutes: 75
+        continue-on-error: true
+        env:
+          VERSIONS: ${{ needs.plan.outputs.versions }}
+        run: |
+          set -euo pipefail
+          bash scripts/centos-vm.sh ssh "bash /root/centos-vm-php-test.sh build $VERSIONS" < /dev/null 2>&1 | bash scripts/centos-vm-logs.sh filter | tee results/check-menu5.log
+
+      - name: Job summary
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOMES: install ${{ steps.cmm_install.outcome }}, services after reboot ${{ steps.reboot.outcome }}, menu 5 builds ${{ steps.menu5.outcome }}
+        run: |
+          {
+            echo "### CentOS $CENTOS: $OUTCOMES"
+            echo '```text'
+            [ ! -f results/check-installed.log ] || cat results/check-installed.log
+            [ ! -f results/check-menu5.log ] || grep -v '^::\(group\|endgroup\)::' results/check-menu5.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect logs and mask generated logins
+        id: collect
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          mkdir -p results/console
+          cp "$RUNNER_TEMP"/centos-vm/console-*.log results/console/ 2> /dev/null || true
+          bash scripts/centos-vm-logs.sh collect results
+
+      - name: Upload logs
+        # not without the masking step: this repo's artifacts are public
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: centos${{ matrix.centos }}-php-vm-logs-${{ github.run_attempt }}
+          path: results/
+          retention-days: 14
+
+      - name: Stop the VM
+        if: always()
+        run: bash scripts/centos-vm.sh stop || true
+
+      - name: Gate on Centmin Mod install
+        if: ${{ !cancelled() && steps.cmm_install.outcome == 'failure' }}
+        run: |
+          echo "::error::Centmin Mod install failed on CentOS $CENTOS; see the install step and results/cmm-install.log in the logs artifact"
+          exit 1
+
+      - name: Gate on services after the reboot
+        if: ${{ !cancelled() && steps.reboot.outcome == 'failure' }}
+        run: |
+          echo "::error::CentOS $CENTOS failed the checks after the reboot; see the job summary"
+          exit 1
+
+      - name: Gate on menu 5 PHP builds
+        if: ${{ !cancelled() && steps.menu5.outcome == 'failure' }}
+        run: |
+          echo "::error::A menu 5 PHP build failed on CentOS $CENTOS; see the job summary and ci-menu5-php-*.log in the logs artifact"
+          exit 1
+
+  notify:
+    name: Notify Discord of a failure
+    needs: [plan, php]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Notify Discord
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MESSAGE: "Workflow '${{ github.workflow }}' (${{ env.SOURCE_REF }} ${{ needs.plan.outputs.sha }}, ${{ github.event_name }}) failed: plan ${{ needs.plan.result }}, php ${{ needs.php.result }}. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          jq -n --arg content "$MESSAGE" '{content: $content}' | \
+            curl -fsS -H "Content-Type: application/json" -X POST -d @- "$DISCORD_WEBHOOK_URL"
