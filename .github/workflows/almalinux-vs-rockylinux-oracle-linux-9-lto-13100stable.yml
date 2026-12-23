@@ -855,9 +855,9 @@ jobs:
           docker exec cmm_almalinux9 bash -c "echo 'AWS_LC_SWITCH=y' >> /etc/centminmod/custom_config.inc"
           docker exec cmm_almalinux9 bash -c "sed -i 's|NGINX_QUIC_SUPPORT=y|NGINX_QUIC_SUPPORT=n|' /etc/centminmod/custom_config.inc"
           docker exec cmm_almalinux9 bash -c "cmupdate"
+          docker exec cmm_almalinux9 bash -c "sed -i '/ssl_ecdh_curve X25519MLKEM768:X25519;/d' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
           docker exec cmm_almalinux9 /home/centmin-option-4.sh
           docker exec cmm_almalinux9 bash -c "sed -i 's|listen 443 ssl;|listen 443 ssl default_server;|g' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
-          docker exec cmm_almalinux9 bash -c "sed -i '/ssl_ecdh_curve X25519MLKEM768:X25519;/d' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
           docker exec cmm_almalinux9 bash -c "nginx -t"
           docker exec cmm_almalinux9 bash -c "systemctl restart nginx"
         continue-on-error: true
@@ -2072,9 +2072,9 @@ jobs:
           docker exec cmm_rockylinux9 bash -c "echo 'AWS_LC_SWITCH=y' >> /etc/centminmod/custom_config.inc"
           docker exec cmm_rockylinux9 bash -c "sed -i 's|NGINX_QUIC_SUPPORT=y|NGINX_QUIC_SUPPORT=n|' /etc/centminmod/custom_config.inc"
           docker exec cmm_rockylinux9 bash -c "cmupdate"
+          docker exec cmm_rockylinux9 bash -c "sed -i '/ssl_ecdh_curve X25519MLKEM768:X25519;/d' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
           docker exec cmm_rockylinux9 /home/centmin-option-4.sh
           docker exec cmm_rockylinux9 bash -c "sed -i 's|listen 443 ssl;|listen 443 ssl default_server;|g' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
-          docker exec cmm_rockylinux9 bash -c "sed -i '/ssl_ecdh_curve X25519MLKEM768:X25519;/d' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
           docker exec cmm_rockylinux9 bash -c "nginx -t"
           docker exec cmm_rockylinux9 bash -c "systemctl restart nginx"
         continue-on-error: true
@@ -3291,9 +3291,9 @@ jobs:
           docker exec cmm_oraclelinux9 bash -c "echo 'AWS_LC_SWITCH=y' >> /etc/centminmod/custom_config.inc"
           docker exec cmm_oraclelinux9 bash -c "sed -i 's|NGINX_QUIC_SUPPORT=y|NGINX_QUIC_SUPPORT=n|' /etc/centminmod/custom_config.inc"
           docker exec cmm_oraclelinux9 bash -c "cmupdate"
+          docker exec cmm_oraclelinux9 bash -c "sed -i '/ssl_ecdh_curve X25519MLKEM768:X25519;/d' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
           docker exec cmm_oraclelinux9 /home/centmin-option-4.sh
           docker exec cmm_oraclelinux9 bash -c "sed -i 's|listen 443 ssl;|listen 443 ssl default_server;|g' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
-          docker exec cmm_oraclelinux9 bash -c "sed -i '/ssl_ecdh_curve X25519MLKEM768:X25519;/d' /usr/local/nginx/conf/conf.d/domain.com.ssl.conf"
           docker exec cmm_oraclelinux9 bash -c "nginx -t"
           docker exec cmm_oraclelinux9 bash -c "systemctl restart nginx"
         continue-on-error: true
