@@ -4,9 +4,10 @@
 #   docker exec cmm_el89 bash /opt/ci141/test-nginx-anubis.sh
 # Installs Anubis, protects a temporary 127.0.0.1:8130 server with the shipped
 # anubis.conf and anubis_check.conf (next to drop.conf and staticfiles.conf, as
-# in a Centmin Mod vhost), checks the challenge redirect, the policy and the
-# uninstall guard, then uninstalls Anubis. A real browser passing the
-# proof-of-work challenge is not tested. Exits 1 if any FAIL line is printed.
+# in a Centmin Mod vhost), checks the challenge redirect, a password protected
+# page, the policy with path rules and the uninstall guard, then uninstalls
+# Anubis. A real browser passing the proof-of-work challenge is not tested.
+# Exits 1 if any FAIL line is printed.
 set -uo pipefail
 centmin_dir=${CENTMIN_MOD_DIR:-/usr/local/src/centminmod}
 addon=$centmin_dir/addons/anubis.sh
@@ -73,6 +74,7 @@ echo "== protected test server"
 mkdir -p "$site"
 echo "protected page" > "$site/index.txt"
 printf 'User-agent: *\nDisallow:\n' > "$site/robots.txt"
+echo "ci141:$(openssl passwd -apr1 ci141pass)" > "$site/htpasswd.txt"
 {
   echo 'server {'
   echo '  listen 127.0.0.1:8130;'
@@ -84,6 +86,8 @@ printf 'User-agent: *\nDisallow:\n' > "$site/robots.txt"
   echo "  include $conf_dir/anubis.conf;"
   echo "  include $conf_dir/anubis_check.conf;"
   echo '  location = / { default_type text/plain; try_files /index.txt =404; }'
+  echo '  location ~ ^/(search|api|v1/api|private)/ { default_type text/plain; try_files /index.txt =404; }'
+  echo "  location ^~ /pw/ { auth_basic ci141; auth_basic_user_file $site/htpasswd.txt; default_type text/plain; try_files /index.txt =404; }"
   echo '}'
 } > "$vhost"
 if nginx -t > "$work/t.log" 2>&1; then
@@ -98,6 +102,45 @@ if nginx -t > "$work/t.log" 2>&1; then
   [[ "$got" = 200 ]] && pass "robots.txt HTTP 200 (policy allow via X-Original-URI)" || fail "robots.txt HTTP $got"
   got=$(code -A "$gptbot" http://127.0.0.1:8130/)
   [[ "$got" = 403 ]] && pass "GPTBot HTTP 403 (policy DENY)" || fail "GPTBot HTTP $got, expected 403"
+  # Anubis reads the address back from redir=, so an unencoded & would end it there
+  out=$(curl -s -m 10 -o /dev/null -w '%{redirect_url}' -A "$browser" 'http://127.0.0.1:8130/search/?q=a&page=2')
+  [[ "$out" == *"?redir=http%3A%2F%2F127.0.0.1%3A8130%2Fsearch%2F%3Fq%3Da%26page%3D2" ]] && pass "redirect keeps every URL parameter and the port" || fail "redirect loses part of the page address: '$out'"
+
+  echo "== password protected page"
+  out=$(curl -s -m 10 -o /dev/null -D - -A "$browser" http://127.0.0.1:8130/pw/ | tr -d '\r')
+  grep -q '^HTTP/[0-9.]* 401' <<< "$out" && grep -qi '^WWW-Authenticate: Basic' <<< "$out" && pass "no password: 401 with a password prompt" || fail "no password: '$(head -1 <<< "$out")', expected 401 with WWW-Authenticate"
+  out=$(curl -s -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' -u ci141:ci141pass -A "$browser" http://127.0.0.1:8130/pw/)
+  [[ "$out" == "307 "*"/.within.website/?redir="* ]] && pass "right password, no Anubis cookie: redirected to the challenge" || fail "right password: '$out', expected 307 to /.within.website/?redir="
+  got=$(code -u ci141:wrong -A "$browser" http://127.0.0.1:8130/pw/)
+  [[ "$got" = 401 ]] && pass "wrong password HTTP 401" || fail "wrong password HTTP $got, expected 401"
+  got=$(code -u ci141:ci141pass http://127.0.0.1:8130/pw/)
+  [[ "$got" = 200 ]] && pass "right password, client the policy allows: HTTP 200" || fail "right password with curl HTTP $got, expected 200"
+
+  echo "== policy path rules"
+  cp -p "$policy" "$work/policy.yaml"
+  # policy_rule <path_regex> <action>: the shipped policy with one rule on top
+  policy_rule() {
+    awk -v re="$1" -v act="$2" '{ print } /^bots:/ && !n++ { print "  - name: ci141-path"; print "    path_regex: " re; print "    action: " act }' "$work/policy.yaml" > "$policy"
+    systemctl restart "$service"
+    sleep 2
+    grep -q 'ci141-path' "$policy" && systemctl is-active --quiet "$service" || fail "$service did not start with path_regex $1 $2"
+  }
+  policy_rule '^/api/' ALLOW
+  got="$(code -A "$browser" http://127.0.0.1:8130/api/) $(code -A "$browser" http://127.0.0.1:8130/v1/api/) $(code -A "$browser" http://127.0.0.1:8130/)"
+  [[ "$got" = "200 307 307" ]] && pass "ALLOW ^/api/ opens only /api/" || fail "ALLOW ^/api/: /api/ /v1/api/ / gave HTTP $got, expected 200 307 307"
+  policy_rule '^/private/' DENY
+  got="$(code -A "$browser" http://127.0.0.1:8130/private/) $(code -A "$browser" http://127.0.0.1:8130/)"
+  [[ "$got" = "403 307" ]] && pass "DENY ^/private/ blocks only /private/" || fail "DENY ^/private/: /private/ / gave HTTP $got, expected 403 307"
+  # guides/nginx-anubis.md warns that a pattern without ^ also matches Anubis's
+  # own check address. If this fails, Anubis changed and the guide needs an update
+  policy_rule '/api/' ALLOW
+  got=$(code -A "$browser" http://127.0.0.1:8130/)
+  [[ "$got" = 200 ]] && pass "ALLOW /api/ without ^ opens the whole site, as the guide warns" || fail "ALLOW /api/ without ^: / gave HTTP $got, the guide says 200"
+  bash "$addon" status < /dev/null > "$work/status-open.log" 2>&1
+  grep -q 'browser check: not challenged (HTTP 200)' "$work/status-open.log" && pass "status reports that browsers are not challenged" || fail "status does not report that browsers are not challenged"
+  cp -p "$work/policy.yaml" "$policy"
+  systemctl restart "$service"
+  sleep 2
 else
   fail "nginx -t rejects the anubis test server:"
   tail -5 "$work/t.log"
@@ -108,6 +151,7 @@ bash "$addon" status < /dev/null > "$work/status.log" 2>&1
 cat "$work/status.log"
 grep -q "service: $service active" "$work/status.log" && pass "status: service active" || fail "status: service not reported active"
 grep -qF "$vhost" "$work/status.log" && pass "status lists $vhost" || fail "status does not list $vhost"
+grep -q 'browser check: challenged (HTTP 401)' "$work/status.log" && pass "status: a browser is challenged" || fail "status: browser check did not report a challenge"
 
 echo "== anubis.sh uninstall"
 bash "$addon" uninstall < /dev/null > "$work/uninstall1.log" 2>&1
